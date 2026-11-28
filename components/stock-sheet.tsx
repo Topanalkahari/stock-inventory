@@ -68,6 +68,7 @@ export function StockSheet({
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const [formMessage, setFormMessage] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -161,8 +162,8 @@ export function StockSheet({
     return next;
   };
 
-  const save = () => {
-    if (!user) return;
+  const save = async () => {
+    if (saving) return;
     const nextErrors = validate();
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
@@ -171,30 +172,26 @@ export function StockSheet({
     }
 
     const transactionDate = isoFromDateInput(form.date);
+    setSaving(true);
     const result = isIn
-      ? createStockIn(
-          {
-            productId: form.productId,
-            qty,
-            unitCost: price,
-            refNumber: form.refNumber.trim(),
-            notes: form.notes.trim(),
-            transactionDate,
-            updateMasterCost: form.updateMasterCost,
-          } satisfies StockInInput,
-          user.id,
-        )
-      : createStockOut(
-          {
-            productId: form.productId,
-            qty,
-            unitInvoicePrice: price,
-            refNumber: form.refNumber.trim(),
-            notes: form.notes.trim(),
-            transactionDate,
-          } satisfies StockOutInput,
-          user.id,
-        );
+      ? await createStockIn({
+          productId: form.productId,
+          qty,
+          unitCost: price,
+          refNumber: form.refNumber.trim(),
+          notes: form.notes.trim(),
+          transactionDate,
+          updateMasterCost: form.updateMasterCost,
+        } satisfies StockInInput)
+      : await createStockOut({
+          productId: form.productId,
+          qty,
+          unitInvoicePrice: price,
+          refNumber: form.refNumber.trim(),
+          notes: form.notes.trim(),
+          transactionDate,
+        } satisfies StockOutInput);
+    setSaving(false);
 
     if (!result.ok) {
       setFormMessage(result.message);
@@ -233,9 +230,13 @@ export function StockSheet({
             variant="primary"
             icon={isIn ? "stockIn" : "stockOut"}
             onClick={save}
-            disabled={!user}
+            disabled={saving || !user}
           >
-            {isIn ? "Simpan stok masuk" : "Simpan stok keluar"}
+            {saving
+              ? "Menyimpan…"
+              : isIn
+                ? "Simpan stok masuk"
+                : "Simpan stok keluar"}
           </Button>
         </div>
       }

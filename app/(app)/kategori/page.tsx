@@ -27,6 +27,7 @@ export default function KategoriPage() {
   const [description, setDescription] = useState("");
   const [error, setError] = useState("");
   const [nameError, setNameError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const stats = useMemo(
     () => categoryStats(products, categories),
@@ -54,15 +55,16 @@ export default function KategoriPage() {
     setOpen(true);
   };
 
-  const save = () => {
-    if (!user) return;
+  const save = async () => {
     if (!name.trim()) {
       setNameError("Nama kategori wajib diisi.");
       return;
     }
+    setSaving(true);
     const result = editing
-      ? updateCategory(editing.id, name, description, user.id)
-      : createCategory(name, description, user.id);
+      ? await updateCategory(editing.id, name, description)
+      : await createCategory(name, description);
+    setSaving(false);
     if (!result.ok) {
       setError(result.message);
       return;
@@ -213,8 +215,12 @@ export default function KategoriPage() {
             <Button variant="ghost" onClick={() => setOpen(false)}>
               Batal
             </Button>
-            <Button variant="primary" onClick={save}>
-              {editing ? "Simpan perubahan" : "Simpan kategori"}
+            <Button variant="primary" onClick={save} disabled={saving}>
+              {saving
+                ? "Menyimpan…"
+                : editing
+                  ? "Simpan perubahan"
+                  : "Simpan kategori"}
             </Button>
           </div>
         }

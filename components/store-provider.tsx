@@ -10,7 +10,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { buildOpeningTransactions, seedData } from "@/lib/seed";
+import {
+  ApiError,
+  api,
+  onSessionChange,
+  readSession,
+  type ProductPayload,
+} from "@/lib/api-client";
 import type {
   Activity,
   Category,
@@ -19,666 +25,251 @@ import type {
   StockInInput,
   StockOutInput,
   StockTransaction,
-  StorageShape,
   User,
 } from "@/lib/types";
 
-const STORAGE_KEY = "stokku-pro:data:v2";
-const LEGACY_STORAGE_KEY = "stokku-pro:data:v1";
-
-type ProductInput = Omit<
-  Product,
-  "id" | "createdAt" | "updatedAt" | "active"
->;
-
-type Result = { ok: true } | { ok: false; message: string };
+export type Result = { ok: true } | { ok: false; message: string };
 
 interface StoreContextValue {
   ready: boolean;
+  loading: boolean;
+  /** True once a signed-in load has completed, so screens never flash empty. */
+  initialized: boolean;
+  error: string;
   products: Product[];
   categories: Category[];
   users: User[];
   activities: Activity[];
   transactions: StockTransaction[];
-  createProduct: (input: ProductInput, actorId: string) => Result;
-  updateProduct: (
-    id: string,
-    input: ProductInput,
-    actorId: string,
-  ) => Result;
-  archiveProduct: (id: string, actorId: string) => void;
-  restoreProduct: (id: string, actorId: string) => void;
-  createCategory: (
-    name: string,
-    description: string,
-    actorId: string,
-  ) => Result;
+  refresh: () => Promise<void>;
+  createProduct: (input: ProductPayload & { stock: number }) => Promise<Result>;
+  updateProduct: (id: string, input: ProductPayload) => Promise<Result>;
+  archiveProduct: (id: string) => Promise<Result>;
+  restoreProduct: (id: string) => Promise<Result>;
+  createCategory: (name: string, description: string) => Promise<Result>;
   updateCategory: (
     id: number,
     name: string,
     description: string,
-    actorId: string,
-  ) => Result;
-  createUser: (
-    input: Pick<User, "name" | "email" | "role">,
-    actorId: string,
-  ) => Result;
-  updateUserRole: (id: string, role: Role, actorId: string) => void;
-  toggleUserActive: (id: string, actorId: string) => Result;
-  createStockIn: (input: StockInInput, actorId: string) => Result;
-  createStockOut: (input: StockOutInput, actorId: string) => Result;
+  ) => Promise<Result>;
+  createUser: (input: {
+    name: string;
+    email: string;
+    role: Role;
+  }) => Promise<Result>;
+  updateUserRole: (id: string, role: Role) => Promise<Result>;
+  toggleUserActive: (id: string, active: boolean) => Promise<Result>;
+  createStockIn: (input: StockInInput) => Promise<Result>;
+  createStockOut: (input: StockOutInput) => Promise<Result>;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-const createId = (prefix: string) => {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `${prefix}-${crypto.randomUUID()}`;
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-};
-
-const now = () => new Date().toISOString();
-
-const roundMoney = (value: number) => Math.round(value * 100) / 100;
-
-const isValidDate = (iso: string) => !Number.isNaN(new Date(iso).getTime());
-
-const activityMoney = (value: number) =>
-  `Rp ${value.toLocaleString("id-ID")}`;
-
-const pushActivity = (
-  activities: Activity[],
-  entry: Omit<Activity, "id" | "at">,
-): Activity[] => [
-  { ...entry, id: createId("act"), at: now() },
-  ...activities,
-].slice(0, 40);
-
-const didPriceChange = (before: Product, after: ProductInput) =>
-  before.costPrice !== after.costPrice ||
-  before.sellingPrice !== after.sellingPrice;
-
-const migrateLegacyData = (raw: unknown): StorageShape | null => {
-  if (!raw || typeof raw !== "object") return null;
-  const source = raw as Partial<StorageShape> & { version?: number };
-  if (!Array.isArray(source.products)) return null;
-
-  const products = source.products as Product[];
-  const users = Array.isArray(source.users) ? (source.users as User[]) : [];
-  const actorId =
-    users.find((user) => user.role === "ADMIN")?.id ?? "usr-001";
-
-  return {
-    version: seedData.version,
-    products,
-    categories: Array.isArray(source.categories)
-      ? (source.categories as Category[])
-      : seedData.categories,
-    users,
-    activities: Array.isArray(source.activities)
-      ? (source.activities as Activity[])
-      : [],
-    // Data Fase 1 belum punya ledger. Saldo berjalan dicatat sebagai saldo
-    // awal agar riwayat tetap bisa direkonsiliasi tanpa mengubah stok.
-    transactions: buildOpeningTransactions(products, actorId),
-  };
-};
+const toMessage = (error: unknown) =>
+  error instanceof ApiError
+    ? error.message
+    : "Terjadi kesalahan tak terduga. Coba lagi.";
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<StorageShape>(seedData);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [transactions, setTransactions] = useState<StockTransaction[]>([]);
   const [ready, setReady] = useState(false);
-  // Ref menjadi "single writer" sinkron: validasi stok dan commit memakai
-  // snapshot terbaru, sehingga dua stock-out beruntun tidak bisa oversell.
-  const dataRef = useRef<StorageShape>(seedData);
+  const [loading, setLoading] = useState(false);
+  const [initialized, setInitialized] = useState(false);
+  const [error, setError] = useState("");
+  // Data only loads once per session; a second concurrent pass would double
+  // every request and slow the first paint for no benefit.
+  const loadedFor = useRef<string | null>(null);
+  const loadRef = useRef<((token: string) => Promise<void>) | null>(null);
 
-  const commit = useCallback(
-    (updater: (current: StorageShape) => StorageShape) => {
-      const next = updater(dataRef.current);
-      dataRef.current = next;
-      setData(next);
-      return next;
-    },
+  useEffect(
+    () =>
+      onSessionChange((session) => {
+        const token = session?.accessToken ?? null;
+        if (!token) {
+          loadedFor.current = null;
+          setProducts([]);
+          setCategories([]);
+          setUsers([]);
+          setTransactions([]);
+          setActivities([]);
+          setInitialized(false);
+        } else if (loadedFor.current !== token) {
+          void loadRef.current?.(token);
+        }
+      }),
     [],
   );
 
-  useEffect(() => {
+  const load = useCallback(async (token?: string) => {
+    const active = token ?? readSession()?.accessToken ?? null;
+    if (!active) {
+      setReady(true);
+      return;
+    }
+    if (loadedFor.current === active) {
+      setReady(true);
+      return;
+    }
+    loadedFor.current = active;
+
+    setLoading(true);
+    setError("");
     try {
-      let next: StorageShape | null = null;
-      const stored = window.localStorage.getItem(STORAGE_KEY);
-
-      if (stored) {
-        const parsed = JSON.parse(stored) as StorageShape;
-        if (
-          parsed.version === seedData.version &&
-          Array.isArray(parsed.products) &&
-          Array.isArray(parsed.transactions)
-        ) {
-          next = parsed;
-        }
-      }
-
-      if (!next) {
-        const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
-        if (legacy) {
-          next = migrateLegacyData(JSON.parse(legacy));
-        }
-      }
-
-      if (next) {
-        dataRef.current = next;
-        setData(next);
-      }
-    } catch {
-      // Data demo tetap memakai seed bila penyimpanan lokal tidak tersedia.
+      const [nextProducts, nextCategories, nextUsers, nextTransactions, nextActivities] =
+        await Promise.all([
+          api.products(),
+          api.categories(),
+          api.users(),
+          api.transactions(),
+          api.activities(),
+        ]);
+      setProducts(nextProducts);
+      setCategories(nextCategories);
+      setUsers(nextUsers);
+      setTransactions(nextTransactions);
+      setActivities(nextActivities);
+      setInitialized(true);
+    } catch (cause) {
+      // Allow a retry to re-run the same session.
+      loadedFor.current = null;
+      setError(toMessage(cause));
     } finally {
+      setLoading(false);
       setReady(true);
     }
   }, []);
 
+  loadRef.current = load;
+
   useEffect(() => {
-    if (!ready) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // Abaikan kuota penyimpanan; sesi tetap berjalan di memori.
-    }
-  }, [data, ready]);
+    void load();
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    loadedFor.current = null;
+    await load();
+  }, [load]);
+
+  const guard = useCallback(
+    async (action: () => Promise<void>): Promise<Result> => {
+      try {
+        await action();
+        // A write changed server state, so the session-scoped dedupe must be
+        // cleared or the screens would keep showing the pre-write data.
+        loadedFor.current = null;
+        await load();
+        return { ok: true };
+      } catch (cause) {
+        return { ok: false, message: toMessage(cause) };
+      }
+    },
+    [load],
+  );
 
   const createProduct = useCallback(
-    (input: ProductInput, actorId: string): Result => {
-      const current = dataRef.current;
-      const sku = input.sku.trim().toUpperCase();
-      if (
-        current.products.some(
-          (product) => product.sku.toUpperCase() === sku,
-        )
-      ) {
-        return { ok: false, message: "Kode SKU sudah dipakai produk lain." };
-      }
-      const category = current.categories.find(
-        (item) => item.id === input.categoryId,
-      );
-      if (!category) {
-        return { ok: false, message: "Kategori produk tidak ditemukan." };
-      }
-
-      const timestamp = now();
-      const product: Product = {
-        ...input,
-        sku,
-        name: input.name.trim(),
-        id: createId("prd"),
-        active: true,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      };
-
-      const opening: StockTransaction | null =
-        product.stock > 0
-          ? {
-              id: createId("trx"),
-              type: "IN",
-              refNumber: "SALDO-AWAL",
-              productId: product.id,
-              qty: product.stock,
-              unitCostSnapshot: product.costPrice,
-              totalCostAmount: roundMoney(
-                product.stock * product.costPrice,
-              ),
-              unitInvoicePrice: null,
-              totalInvoiceAmount: null,
-              realizedProfit: null,
-              notes: "Saldo awal produk baru.",
-              actorId,
-              transactionDate: timestamp,
-              createdAt: timestamp,
-            }
-          : null;
-
-      commit((currentData) => ({
-        ...currentData,
-        products: [product, ...currentData.products],
-        transactions: opening
-          ? [opening, ...currentData.transactions]
-          : currentData.transactions,
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: "product",
-          message: `Menambahkan ${product.name}`,
-          detail: `${category.name} · ${product.stock} ${product.unit}`,
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (input: ProductPayload & { stock: number }) =>
+      guard(async () => {
+        await api.createProduct(input);
+      }),
+    [guard],
   );
 
   const updateProduct = useCallback(
-    (id: string, input: ProductInput, actorId: string): Result => {
-      const current = dataRef.current;
-      const existing = current.products.find((product) => product.id === id);
-      if (!existing) {
-        return { ok: false, message: "Produk tidak ditemukan." };
-      }
-      const sku = input.sku.trim().toUpperCase();
-      if (
-        current.products.some(
-          (product) => product.id !== id && product.sku.toUpperCase() === sku,
-        )
-      ) {
-        return { ok: false, message: "Kode SKU sudah dipakai produk lain." };
-      }
-      const category = current.categories.find(
-        (item) => item.id === input.categoryId,
-      );
-      const updated: Product = {
-        ...existing,
-        ...input,
-        sku,
-        name: input.name.trim(),
-        updatedAt: now(),
-      };
-      const priceChanged = didPriceChange(existing, input);
-
-      commit((currentData) => ({
-        ...currentData,
-        products: currentData.products.map((product) =>
-          product.id === id ? updated : product,
-        ),
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: priceChanged ? "price" : "product",
-          message: priceChanged
-            ? `Memperbarui harga ${updated.name}`
-            : `Memperbarui ${updated.name}`,
-          detail: priceChanged
-            ? `Modal ${existing.costPrice.toLocaleString("id-ID")} → ${input.costPrice.toLocaleString("id-ID")}`
-            : `${category?.name ?? "Tanpa kategori"} · min. ${input.minStock} ${input.unit}`,
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (id: string, input: ProductPayload) =>
+      guard(async () => {
+        await api.updateProduct(id, input);
+      }),
+    [guard],
   );
 
   const archiveProduct = useCallback(
-    (id: string, actorId: string) => {
-      commit((current) => {
-        const product = current.products.find((item) => item.id === id);
-        if (!product) return current;
-        return {
-          ...current,
-          products: current.products.map((item) =>
-            item.id === id
-              ? { ...item, active: false, updatedAt: now() }
-              : item,
-          ),
-          activities: pushActivity(current.activities, {
-            actorId,
-            kind: "product",
-            message: `Mengarsipkan ${product.name}`,
-            detail: "Tidak lagi dihitung dalam stok aktif",
-          }),
-        };
-      });
-    },
-    [commit],
+    (id: string) =>
+      guard(async () => {
+        await api.archiveProduct(id);
+      }),
+    [guard],
   );
 
   const restoreProduct = useCallback(
-    (id: string, actorId: string) => {
-      commit((current) => {
-        const product = current.products.find((item) => item.id === id);
-        if (!product) return current;
-        return {
-          ...current,
-          products: current.products.map((item) =>
-            item.id === id
-              ? { ...item, active: true, updatedAt: now() }
-              : item,
-          ),
-          activities: pushActivity(current.activities, {
-            actorId,
-            kind: "product",
-            message: `Mengaktifkan kembali ${product.name}`,
-            detail: "Produk kembali masuk daftar aktif",
-          }),
-        };
-      });
-    },
-    [commit],
+    (id: string) =>
+      guard(async () => {
+        await api.restoreProduct(id);
+      }),
+    [guard],
   );
 
   const createCategory = useCallback(
-    (name: string, description: string, actorId: string): Result => {
-      const current = dataRef.current;
-      if (
-        current.categories.some(
-          (category) =>
-            category.name.toLowerCase() === name.trim().toLowerCase(),
-        )
-      ) {
-        return { ok: false, message: "Nama kategori sudah ada." };
-      }
-      const category: Category = {
-        id: Math.max(0, ...current.categories.map((item) => item.id)) + 1,
-        name: name.trim(),
-        description: description.trim(),
-        createdAt: now(),
-      };
-      commit((currentData) => ({
-        ...currentData,
-        categories: [...currentData.categories, category],
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: "category",
-          message: `Menambahkan kategori ${category.name}`,
-          detail: "Kategori siap dipakai di master produk",
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (name: string, description: string) =>
+      guard(async () => {
+        await api.createCategory(name, description);
+      }),
+    [guard],
   );
 
   const updateCategory = useCallback(
-    (
-      id: number,
-      name: string,
-      description: string,
-      actorId: string,
-    ): Result => {
-      const current = dataRef.current;
-      if (
-        current.categories.some(
-          (category) =>
-            category.id !== id &&
-            category.name.toLowerCase() === name.trim().toLowerCase(),
-        )
-      ) {
-        return { ok: false, message: "Nama kategori sudah ada." };
-      }
-      commit((currentData) => ({
-        ...currentData,
-        categories: currentData.categories.map((category) =>
-          category.id === id
-            ? {
-                ...category,
-                name: name.trim(),
-                description: description.trim(),
-              }
-            : category,
-        ),
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: "category",
-          message: `Memperbarui kategori ${name.trim()}`,
-          detail: "Nama dan deskripsi kategori diperbarui",
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (id: number, name: string, description: string) =>
+      guard(async () => {
+        await api.updateCategory(id, name, description);
+      }),
+    [guard],
   );
 
   const createUser = useCallback(
-    (
-      input: Pick<User, "name" | "email" | "role">,
-      actorId: string,
-    ): Result => {
-      const current = dataRef.current;
-      const email = input.email.trim().toLowerCase();
-      if (current.users.some((user) => user.email === email)) {
-        return { ok: false, message: "Email sudah terdaftar." };
-      }
-      const tints: User["tint"][] = ["teal", "ochre", "rose"];
-      const user: User = {
-        id: createId("usr"),
-        name: input.name.trim(),
-        email,
-        role: input.role,
-        active: true,
-        lastActive: now(),
-        tint: tints[current.users.length % tints.length],
-      };
-      commit((currentData) => ({
-        ...currentData,
-        users: [...currentData.users, user],
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: "user",
-          message: `Mengundang ${user.name}`,
-          detail: `Peran ${user.role}`,
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (input: { name: string; email: string; role: Role }) =>
+      guard(async () => {
+        await api.createUser(input);
+      }),
+    [guard],
   );
 
   const updateUserRole = useCallback(
-    (id: string, role: Role, actorId: string) => {
-      commit((current) => {
-        const user = current.users.find((item) => item.id === id);
-        if (!user) return current;
-        return {
-          ...current,
-          users: current.users.map((item) =>
-            item.id === id ? { ...item, role } : item,
-          ),
-          activities: pushActivity(current.activities, {
-            actorId,
-            kind: "user",
-            message: `Mengubah peran ${user.name}`,
-            detail: `Peran baru ${role}`,
-          }),
-        };
-      });
-    },
-    [commit],
+    (id: string, role: Role) =>
+      guard(async () => {
+        await api.updateUser(id, { role });
+      }),
+    [guard],
   );
 
   const toggleUserActive = useCallback(
-    (id: string, actorId: string): Result => {
-      const current = dataRef.current;
-      const user = current.users.find((item) => item.id === id);
-      if (!user) {
-        return { ok: false, message: "Pengguna tidak ditemukan." };
-      }
-      if (user.id === actorId && user.active) {
-        return {
-          ok: false,
-          message: "Anda tidak bisa menonaktifkan akun yang sedang dipakai.",
-        };
-      }
-      commit((currentData) => ({
-        ...currentData,
-        users: currentData.users.map((item) =>
-          item.id === id ? { ...item, active: !item.active } : item,
-        ),
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: "user",
-          message: `${user.active ? "Menonaktifkan" : "Mengaktifkan"} ${user.name}`,
-          detail: user.active
-            ? "Akses masuk dicabut"
-            : "Akses masuk dipulihkan",
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (id: string, active: boolean) =>
+      guard(async () => {
+        await api.updateUser(id, { active });
+      }),
+    [guard],
   );
 
   const createStockIn = useCallback(
-    (input: StockInInput, actorId: string): Result => {
-      const current = dataRef.current;
-      const product = current.products.find(
-        (item) => item.id === input.productId,
-      );
-      if (!product || !product.active) {
-        return {
-          ok: false,
-          message: "Pilih produk aktif yang masih tersedia di master.",
-        };
-      }
-      if (!Number.isInteger(input.qty) || input.qty < 1) {
-        return {
-          ok: false,
-          message: "Jumlah masuk harus bilangan bulat minimal 1.",
-        };
-      }
-      const unitCost = roundMoney(input.unitCost);
-      if (!Number.isFinite(unitCost) || unitCost < 0) {
-        return { ok: false, message: "Harga modal tidak boleh negatif." };
-      }
-      const refNumber = input.refNumber.trim();
-      if (!refNumber) {
-        return { ok: false, message: "Nomor PO atau referensi wajib diisi." };
-      }
-      if (!isValidDate(input.transactionDate)) {
-        return { ok: false, message: "Tanggal transaksi tidak valid." };
-      }
-
-      const timestamp = now();
-      const totalCostAmount = roundMoney(input.qty * unitCost);
-      const transaction: StockTransaction = {
-        id: createId("trx"),
-        type: "IN",
-        refNumber,
-        productId: product.id,
-        qty: input.qty,
-        unitCostSnapshot: unitCost,
-        totalCostAmount,
-        unitInvoicePrice: null,
-        totalInvoiceAmount: null,
-        realizedProfit: null,
-        notes: input.notes.trim(),
-        actorId,
-        transactionDate: input.transactionDate,
-        createdAt: timestamp,
-      };
-      const nextMasterCost = input.updateMasterCost
-        ? unitCost
-        : product.costPrice;
-
-      commit((currentData) => ({
-        ...currentData,
-        products: currentData.products.map((item) =>
-          item.id === product.id
-            ? {
-                ...item,
-                stock: item.stock + input.qty,
-                costPrice: nextMasterCost,
-                updatedAt: timestamp,
-              }
-            : item,
-        ),
-        transactions: [transaction, ...currentData.transactions],
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: "stock",
-          message: `Mencatat stok masuk ${product.name}`,
-          detail: `${input.qty} ${product.unit} · ${refNumber} · modal ${activityMoney(unitCost)}`,
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (input: StockInInput) =>
+      guard(async () => {
+        await api.stockIn(input);
+      }),
+    [guard],
   );
 
   const createStockOut = useCallback(
-    (input: StockOutInput, actorId: string): Result => {
-      const current = dataRef.current;
-      const product = current.products.find(
-        (item) => item.id === input.productId,
-      );
-      if (!product || !product.active) {
-        return {
-          ok: false,
-          message: "Pilih produk aktif yang masih tersedia di master.",
-        };
-      }
-      if (!Number.isInteger(input.qty) || input.qty < 1) {
-        return {
-          ok: false,
-          message: "Jumlah keluar harus bilangan bulat minimal 1.",
-        };
-      }
-      // Padanan SELECT ... FOR UPDATE: baris produk dibaca dan diubah dalam
-      // satu commit sinkron; stok pada dataRef adalah nilai terbaru.
-      if (input.qty > product.stock) {
-        return {
-          ok: false,
-          message: `Stok tersedia hanya ${product.stock} ${product.unit}.`,
-        };
-      }
-      const unitInvoicePrice = roundMoney(input.unitInvoicePrice);
-      if (!Number.isFinite(unitInvoicePrice) || unitInvoicePrice < 0) {
-        return { ok: false, message: "Harga invoice tidak boleh negatif." };
-      }
-      const refNumber = input.refNumber.trim();
-      if (!refNumber) {
-        return { ok: false, message: "Nomor invoice wajib diisi." };
-      }
-      if (!isValidDate(input.transactionDate)) {
-        return { ok: false, message: "Tanggal transaksi tidak valid." };
-      }
-
-      const timestamp = now();
-      const unitCostSnapshot = product.costPrice;
-      const totalCostAmount = roundMoney(input.qty * unitCostSnapshot);
-      const totalInvoiceAmount = roundMoney(input.qty * unitInvoicePrice);
-      const transaction: StockTransaction = {
-        id: createId("trx"),
-        type: "OUT",
-        refNumber,
-        productId: product.id,
-        qty: input.qty,
-        unitCostSnapshot,
-        totalCostAmount,
-        unitInvoicePrice,
-        totalInvoiceAmount,
-        realizedProfit: roundMoney(totalInvoiceAmount - totalCostAmount),
-        notes: input.notes.trim(),
-        actorId,
-        transactionDate: input.transactionDate,
-        createdAt: timestamp,
-      };
-
-      commit((currentData) => ({
-        ...currentData,
-        products: currentData.products.map((item) =>
-          item.id === product.id
-            ? {
-                ...item,
-                stock: item.stock - input.qty,
-                updatedAt: timestamp,
-              }
-            : item,
-        ),
-        transactions: [transaction, ...currentData.transactions],
-        activities: pushActivity(currentData.activities, {
-          actorId,
-          kind: "stock",
-          message: `Mencatat stok keluar ${product.name}`,
-          detail: `${input.qty} ${product.unit} · ${refNumber} · HPP ${activityMoney(totalCostAmount)}`,
-        }),
-      }));
-      return { ok: true };
-    },
-    [commit],
+    (input: StockOutInput) =>
+      guard(async () => {
+        await api.stockOut(input);
+      }),
+    [guard],
   );
 
   const value = useMemo<StoreContextValue>(
     () => ({
       ready,
-      products: data.products,
-      categories: data.categories,
-      users: data.users,
-      activities: data.activities,
-      transactions: data.transactions,
+      loading,
+      initialized,
+      error,
+      products,
+      categories,
+      users,
+      activities,
+      transactions,
+      refresh,
       createProduct,
       updateProduct,
       archiveProduct,
@@ -693,7 +284,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }),
     [
       ready,
-      data,
+      loading,
+      initialized,
+      error,
+      products,
+      categories,
+      users,
+      activities,
+      transactions,
+      refresh,
       createProduct,
       updateProduct,
       archiveProduct,

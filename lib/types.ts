@@ -91,15 +91,6 @@ export interface StockOutInput {
   transactionDate: string;
 }
 
-export interface StorageShape {
-  version: number;
-  products: Product[];
-  categories: Category[];
-  users: User[];
-  activities: Activity[];
-  transactions: StockTransaction[];
-}
-
 export const ROLE_LABEL: Record<Role, string> = {
   ADMIN: "Admin / Owner",
   WAREHOUSE: "Staff Gudang",

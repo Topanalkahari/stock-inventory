@@ -33,10 +33,10 @@ export default function LoginPage() {
     if (ready && user) router.replace("/ringkasan");
   }, [ready, user, router]);
 
-  const submit = (nextEmail = email, nextPassword = password) => {
+  const submit = async (nextEmail = email, nextPassword = password) => {
     setError("");
     setSubmitting(true);
-    const result = login(nextEmail, nextPassword);
+    const result = await login(nextEmail, nextPassword);
     if (!result.ok) {
       setError(result.message);
       setSubmitting(false);
@@ -49,7 +49,7 @@ export default function LoginPage() {
     const demoEmail = DEMO_ACCOUNTS[role];
     setEmail(demoEmail);
     setPassword(DEMO_PASSWORD);
-    submit(demoEmail, DEMO_PASSWORD);
+    void submit(demoEmail, DEMO_PASSWORD);
   };
 
   return (
@@ -132,7 +132,7 @@ export default function LoginPage() {
               className="login-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                submit();
+                void submit();
               }}
               noValidate
             >
@@ -195,15 +195,15 @@ export default function LoginPage() {
                 ))}
               </div>
               <p>
-                Data demo tersimpan di perangkat ini. Autentikasi JWT,
-                PostgreSQL, dan API FastAPI disiapkan pada integrasi berikutnya.
+                Akun demo tersambung ke API FastAPI dengan autentikasi JWT.
+                Setiap mutasi stok disimpan di PostgreSQL, bukan di peramban.
               </p>
             </div>
           </div>
 
           <footer className="login-footer">
             <span>StokKu Pro v1.0</span>
-            <span>Fase 3 · Laporan &amp; KPI finansial</span>
+            <span>FastAPI · PostgreSQL · JWT</span>
           </footer>
         </section>
       </div>

@@ -1,22 +1,41 @@
-# StokKu Pro — Fase 3
+# StokKu Pro
 
-Prototipe antarmuka **Fase 3: Dashboard KPI Finansial & Laporan** untuk sistem manajemen inventori StokKu Pro. Fase 1 (fondasi & master data) dan Fase 2 (stok masuk, stok keluar/invoice, snapshot HPP, ledger mutasi) sudah selesai; Fase 3 menambahkan KPI finansial dengan filter tanggal, laporan HPP/invoice, kinerja produk & kategori, serta ekspor CSV.
+Sistem manajemen inventori StokKu Pro: master produk, mutasi stok masuk/keluar dengan **snapshot HPP**, laporan finansial, dan RBAC tiga peran. Frontend Next.js sudah terhubung ke **backend FastAPI + PostgreSQL + JWT** — tidak ada lagi data di `localStorage`.
 
-Aplikasi berjalan sepenuhnya di browser dengan data demo deterministik dan penyimpanan `localStorage`. Backend FastAPI, PostgreSQL, dan JWT **belum** diintegrasikan.
+Fase 1 (fondasi & master data), Fase 2 (mesin mutasi & snapshot HPP), dan Fase 3 (KPI finansial & laporan) tetap utuh; sesi ini mengganti lapisan data prototipe dengan API sungguhan.
 
 ## Menjalankan
 
-```bash
+Butuh Docker Desktop (PostgreSQL 16) dan Python 3.11+.
+
+```powershell
+# 1. Database
+docker compose up -d
+
+# 2. Backend (sekali saja untuk dependensi)
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\alembic.exe upgrade head
+cd ..
+
+# 3. Frontend + API
 npm install
-npm run dev
+npm run api      # FastAPI di http://127.0.0.1:8010
+npm run dev      # Next.js di http://localhost:3000
 ```
 
-Buka `http://localhost:3000`.
+Buka `http://localhost:3000`. Dokumentasi API: `http://127.0.0.1:8010/docs`.
 
 ```bash
-npm run typecheck   # tsc --noEmit
-npm run build       # production build
+npm run typecheck             # tsc --noEmit
+npm run build                 # production build
+npm run api:test              # 45 pemeriksaan alur API
+npm run api:test:concurrency  # bukti anti-oversell serentak
+npm run test:ui               # 19 pemeriksaan UI via browser
 ```
+
+> API berjalan di port **8010** karena port 8000 dipakai relay Docker di mesin ini. Next.js mem-proxy `/api/v1/*` ke FastAPI lewat `rewrites` di `next.config.ts`, sehingga browser memanggil origin yang sama dan tidak ada preflight CORS. Ubah target dengan `API_PROXY_TARGET`, atau arahkan klien langsung dengan `NEXT_PUBLIC_API_URL`.
 
 ## Akun demo
 
@@ -28,7 +47,9 @@ Satu kata sandi untuk semua akun: **`stokku2026`**
 | Staff Gudang | `budi@stokku.id` | Tambah/ubah produk dan kategori, stok masuk; tidak dapat mencatat stok keluar, mengelola pengguna, atau mengarsipkan |
 | Staff Sales | `sari@stokku.id` | Lihat produk, kategori, ringkasan, dan mutasi; catat stok keluar/invoice; tidak dapat mencatat stok masuk atau mengubah master |
 
-Tombol akses cepat tersedia di halaman masuk. Untuk membuka peran tertentu langsung, tambahkan `?demo=admin`, `?demo=gudang`, atau `?demo=sales` pada URL. Parameter ini mengalahkan sesi tersimpan sehingga peran bisa diganti tanpa menghapus `localStorage`.
+Tombol akses cepat tersedia di halaman masuk. Untuk membuka peran tertentu langsung, tambahkan `?demo=admin`, `?demo=gudang`, atau `?demo=sales` pada URL. Parameter ini mengalahkan sesi tersimpan sehingga peran bisa diganti tanpa menghapus penyimpanan.
+
+JWT access token berlaku 60 menit, refresh token 7 hari dan **dirotasi setiap kali dipakai**. Peran diperiksa di server pada setiap endpoint, bukan hanya di UI.
 
 ## Rute
 
@@ -125,19 +146,30 @@ interface StockTransaction {
 - 519 unit stok aktif, nilai modal **Rp 8.718.700**, potensi nilai jual **Rp 11.557.000**.
 - 5 produk perlu restock: 3 menipis, 2 habis.
 - 28 transaksi awal: 15 saldo awal produk aktif + 13 mutasi contoh (stok masuk dan stok keluar) yang direkonsiliasi ke stok saat ini.
-- Seluruh angka dihitung dari baris produk dan transaksi di `lib/seed.ts`, bukan angka statis di komponen.
+- Angka rekap contoh (semua periode): invoice **Rp 1.075.000** − HPP **Rp 823.600** = profit **Rp 251.400**.
+- Seed ada di `backend/app/seed.py` dan hanya dijalankan saat tabel `products` kosong. Semua angka tetap diturunkan dari baris produk dan transaksi, bukan diketik di komponen.
 
-Data tersimpan di `localStorage` per browser. Mengubah, menambah, mengarsipkan, mencatat mutasi, atau mengundang pengguna tidak memengaruhi mesin lain. Hapus data situs untuk kembali ke seed awal.
+Data tersimpan di PostgreSQL, sehingga perubahan dari satu perangkat terlihat di perangkat lain yang memakai database yang sama. Untuk kembali ke data contoh, lihat **Reset data demo** di bawah.
 
-## Batasan Fase 3
+## Reset data demo
 
-- **Belum ada backend.** Tidak ada FastAPI, PostgreSQL, migrasi Alembic, JWT, atau API sungguhan; laporan dan ekspor dihitung di klien dari `localStorage`.
-- **Row-level locking masih simulasi klien.** `dataRef` mencegah oversell dalam satu tab, tetapi bukan jaminan ACID lintas tab/perangkat.
-- **Autentikasi dan RBAC demo.** Kata sandi dibagikan dan diperiksa di klien; pembatasan tombol bukan pengganti otorisasi server.
+```powershell
+docker compose down -v      # hapus volume PostgreSQL
+docker compose up -d
+cd backend
+.\.venv\Scripts\alembic.exe upgrade head
+# mulai ulang API — seed berjalan otomatis karena tabel products kosong
+```
+
+## Batasan saat ini
+
 - **Invoice satu baris.** Satu transaksi mewakili satu produk. Invoice multi-item, nomor invoice berulang, pajak, diskon per baris, dan pembayaran belum ada.
-- **Belum ada void/koreksi transaksi.** Transaksi tidak dapat diedit/dihapus dari UI. Mekanisme stock adjustment/void adalah lingkup berikutnya.
-- **Ekspor CSV, bukan Excel asli.** Berkas `.csv` kompatibel Excel; belum ada `.xlsx` multi-sheet atau laporan terjadwal.
-- **Belum ada unggah berkas atau email undangan.** Data contoh, bukan data pelanggan.
+- **Belum ada void/koreksi transaksi.** Transaksi tidak dapat diedit/dihapus dari UI maupun API. Mekanisme stock adjustment/void adalah lingkup berikutnya.
+- **Ekspor CSV, bukan Excel asli.** Berkas `.csv` kompatibel Excel; belum ada `.xlsx` multi-sheet atau laporan terjadwal. Penyusunan CSV dan agregasi laporan periode masih dihitung di peramban; belum ada endpoint laporan di server.
+- **Belum ada refresh data otomatis.** Setelah mutasi, aplikasi memuat ulang seluruh dataset (produk, kategori, pengguna, transaksi, aktivitas) — cukup untuk skala demo, belum paginasi server di UI.
+- **Belum ada unggah berkas atau email undangan.** Undangan pengguna langsung membuat akun aktif dengan kata sandi demo.
+- **`JWT_SECRET` masih nilai dev** di `backend/.env`; ganti sebelum deploy.
+- **Data contoh, bukan data pelanggan.**
 
 ## Catatan desain
 
@@ -145,7 +177,9 @@ Arah visual tetap **framed sheet**: bingkai stone bertona rendah, lembar kerja p
 
 Elemen tanda tangan tetap **gauge stok terhadap batas minimum**. Fase 2 menambahkan **movement pill** (`Masuk`/`Keluar`), ringkasan filter empat kolom, ledger bertab, kartu mobile, dan sheet transaksi dengan pratinjau live. Fase 3 menambahkan **grafik batang pendapatan vs HPP** (teal untuk data utama, abu netral untuk pembanding), segmented filter periode, bar kontribusi kategori, dan tabel kinerja produk. Warna teal hanya menandai data/status; tombol utama tetap near-black.
 
-Hasil pemeriksaan `design-taste-frontend` (desktop 1440, tablet 768, mobile 390): **0 FAIL** untuk `/masuk`, `/ringkasan`, `/produk`, `/mutasi`, `/laporan`, dan `/pengguna`. WARN `tiny-text` tetap disengaja pada tabel padat: nilai utama 13px+, sedangkan SKU, kategori, timestamp, dan catatan memakai 11–12px sesuai aturan meta aplikasi. Tidak ada teks di bawah 11px.
+Integrasi backend menambahkan dua keadaan yang dulu tidak ada: **banner sinkronisasi** bergaya notice amber di atas konten bila API tidak terjangkau (dengan tombol *Coba lagi*), dan label tombol `Menyimpan…` pada form agar klik ganda tidak mengirim dua transaksi. Keduanya memakai token warna yang sudah ada, tanpa sistem visual baru.
+
+Hasil pemeriksaan `design-taste-frontend` (desktop 1440, tablet 768, mobile 390): **0 FAIL** untuk `/masuk`, `/ringkasan`, `/produk`, `/mutasi`, `/laporan`, `/kategori`, dan `/pengguna`. WARN `tiny-text` tetap disengaja pada tabel padat: nilai utama 13px+, sedangkan SKU, kategori, timestamp, dan catatan memakai 11–12px sesuai aturan meta aplikasi. Tidak ada teks di bawah 11px.
 
 ## Struktur
 
@@ -155,9 +189,9 @@ app/
   masuk/                                            login
   globals.css                                       sistem visual & responsif
 components/
-  app-shell.tsx        sidebar, topbar, search, mobile nav, guard
-  auth-provider.tsx    sesi demo, login/logout, ?demo=
-  store-provider.tsx   CRUD localStorage, ledger, migrasi v1 → v2, commit stok
+  app-shell.tsx        sidebar, topbar, search, mobile nav, guard, banner sinkron
+  auth-provider.tsx    sesi JWT, login/logout, ?demo=
+  store-provider.tsx   state dari API, aksi tulis + muat ulang
   product-sheet.tsx    form tambah/detail/ubah/arsip produk + aksi stok
   stock-sheet.tsx      form stok masuk/keluar, validasi, pratinjau live
   period-filter.tsx    preset 7/30/90 hari + rentang tanggal khusus
@@ -165,16 +199,41 @@ components/
   ui.tsx               Button, Sheet, PageHeader, StockGauge, MovementPill, dll.
 lib/
   types.ts             tipe domain, peran, tipe transaksi
-  seed.ts              data demo, saldo awal, 13 mutasi contoh
+  api-client.ts        klien HTTP, penyimpanan sesi, refresh token otomatis
   inventory.ts         status stok, ringkasan, izin, rekap transaksi
   reporting.ts         periode, agregasi laporan, grafik, ekspor CSV
   format.ts            IDR, angka, persen, tanggal, input tanggal
+backend/
+  app/                 FastAPI: models, schemas, security, routers, seed
+  alembic/             migrasi skema
+  tests/               alur API + bukti konkurensi
+tests/
+  ui-flows.mjs         alur UI nyata via Chrome (login, CRUD, stok keluar, RBAC)
 ```
 
-## Langkah integrasi berikutnya
+## Status integrasi
 
-1. Ganti `store-provider` dengan klien API dan pertahankan bentuk data `lib/types.ts`.
-2. Tambahkan FastAPI + PostgreSQL + Alembic; pindahkan aturan stok, snapshot HPP, laporan, dan RBAC ke server.
-3. Implementasikan transaksi ACID dengan `SELECT ... FOR UPDATE` pada baris produk untuk stok keluar.
-4. Ganti login demo dengan JWT, refresh token, dan otorisasi per endpoint.
-5. Fase 4: QA (concurrent stock-out, pembulatan Rupiah), hardening, dan deployment.
+Backend sudah menangani seluruh lapisan tulis dan otorisasi:
+
+- JWT access/refresh dengan rotasi token; `auth_provider` memperbarui sesi otomatis saat access token kedaluwarsa.
+- `store-provider` tidak lagi menyimpan data di `localStorage`; ia memuat dari API dan memuat ulang setelah setiap aksi tulis berhasil.
+- `POST /transactions/stock-out` memakai `SELECT ... FOR UPDATE` pada baris produk; `tests/test_concurrency.py` membuktikan permintaan serentak pada stok 3 menghasilkan tepat 3 transaksi dan stok akhir 0.
+- `POST /transactions/stock-in` hanya memperbarui `cost_price` master bila `updateMasterCost` dikirim.
+- RBAC diperiksa per endpoint (`require_roles`), bukan hanya menyembunyikan tombol.
+
+Catatan performa yang sudah diperbaiki pada sesi ini:
+
+- **Preflight CORS dihapus.** Memanggil FastAPI langsung dari `localhost:3000` memicu preflight untuk setiap request ber-`Authorization` (~150–450ms per request). Next.js kini mem-proxy `/api/v1/*`, jadi browser memanggil origin yang sama. Latensi halaman turun dari ~1,3–5,8s menjadi ~0,36–1,1s.
+- **Satu login per sesi.** Demo link memakai ulang sesi tersimpan untuk peran yang sama, dan request login yang sedang berjalan dibagi (Strict Mode tidak lagi mengirim dua `POST /auth/login`).
+- **Satu muat data per sesi.** `store-provider` men-dedupe pemuatan per access token; aksi tulis mengosongkan dedupe agar layar langsung menampilkan data terbaru.
+- **Biaya bcrypt diturunkan ke 10 rounds** (batas bawah OWASP) agar verifikasi kata sandi tidak mendominasi waktu muat di Windows.
+
+API sendiri merespons 24–33ms per endpoint pada dataset demo (target PRD <200ms).
+
+Diverifikasi pada sesi ini: `npm run typecheck` lulus, `npm run build` lulus (10 halaman static), 45/45 tes alur API lulus, 5/5 tes konkurensi lulus, 19/19 tes UI browser lulus, dan `design-taste-frontend` **0 FAIL** di ketujuh halaman.
+
+## Langkah berikutnya
+
+1. **Fase 2 lanjutan:** invoice multi-item, void/stock adjustment dengan jejak audit.
+2. **Server-side reporting:** endpoint agregasi laporan dan paginasi agar ekspor tidak lagi menyusun CSV di klien.
+3. **Fase 4 — QA & deployment:** uji beban, pembulatan Rupiah end-to-end, hardening (`JWT_SECRET`, CORS produksi), dan deployment.

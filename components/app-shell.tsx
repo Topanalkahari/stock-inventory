@@ -247,28 +247,106 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             className="icon-button icon-button-sm"
             aria-label="Keluar dari akun"
             title="Keluar"
-            onClick={() => {
-              logout();
+            onClick={async () => {
+              await logout();
               router.replace("/masuk");
             }}
           >
             <Icon name="logout" size={16} />
           </button>
         </div>
-        <span className="fase-label">Fase 3 · Laporan &amp; KPI finansial</span>
+        <span className="fase-label">FastAPI · PostgreSQL · JWT</span>
       </div>
     </>
   );
 }
 
+const skeletonTitles: Record<string, string> = {
+  "/masuk": "Masuk ke StokKu Pro",
+  "/ringkasan": "Ringkasan",
+  "/produk": "Produk",
+  "/mutasi": "Mutasi stok",
+  "/laporan": "Laporan HPP & invoice",
+  "/kategori": "Kategori",
+  "/pengguna": "Tim & akses",
+};
+
+function usePageTitle() {
+  const pathname = usePathname();
+  const match = Object.keys(skeletonTitles).find((route) =>
+    pathname.startsWith(route),
+  );
+  return match ? skeletonTitles[match] : "StokKu Pro";
+}
+
 function AppLoading() {
+  // The very first paint (before sign-in resolves) still uses the real frame and
+  // names the screen, so a cold load never shows an untitled, collapsed frame.
+  const title = usePageTitle();
   return (
-    <div className="app-loading" aria-label="Memuat ruang kerja">
-      <div className="loading-sidebar" />
-      <div className="loading-main">
+    <div className="app-frame app-frame-loading" aria-busy="true">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">
+            <BrandMark size={23} />
+          </span>
+          <span className="brand-name">StokKu Pro</span>
+        </div>
+        <div className="loading-nav">
+          <span />
+          <span />
+          <span />
+          <span />
+          <span />
+        </div>
+      </aside>
+      <header className="topbar">
         <span />
-        <span />
-        <span />
+      </header>
+      <main className="sheet">
+        <div className="page">
+          <header className="page-header">
+            <div className="page-header-copy">
+              <h1>{title}</h1>
+              <p>Memuat ruang kerja…</p>
+            </div>
+          </header>
+          <div className="sheet-skeleton" aria-hidden="true">
+            <div className="sheet-skeleton-kpis">
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
+            <span className="sheet-skeleton-block" />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function SheetSkeleton() {
+  // Keeps the frame and a real h1 while the first API load lands, so the screen
+  // never prints zeroes it has not verified yet (§11 loading state).
+  const title = usePageTitle();
+
+  return (
+    <div className="page" aria-busy="true">
+      <header className="page-header">
+        <div className="page-header-copy">
+          <h1>{title}</h1>
+          <p>Memuat data dari server…</p>
+        </div>
+      </header>
+      <div className="sheet-skeleton" aria-hidden="true">
+        <div className="sheet-skeleton-kpis">
+          <span />
+          <span />
+          <span />
+          <span />
+        </div>
+        <span className="sheet-skeleton-block" />
       </div>
     </div>
   );
@@ -276,6 +354,7 @@ function AppLoading() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { ready, user } = useAuth();
+  const { loading, initialized, error, refresh } = useStore();
   const router = useRouter();
   const [mobileNav, setMobileNav] = useState(false);
 
@@ -288,6 +367,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   if (!ready || !user) return <AppLoading />;
+
+  const showSkeleton = !initialized && !error;
 
   return (
     <div className="app-frame">
@@ -335,7 +416,25 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="sheet">{children}</main>
+      <main className="sheet">
+        {error ? (
+          <div className="sync-banner" role="alert">
+            <span className="sync-signal" aria-hidden="true" />
+            <span>
+              <strong>Data belum tersinkron.</strong> {error}
+            </span>
+            <button
+              type="button"
+              className="sync-retry"
+              onClick={() => void refresh()}
+              disabled={loading}
+            >
+              {loading ? "Memuat…" : "Coba lagi"}
+            </button>
+          </div>
+        ) : null}
+        {showSkeleton ? <SheetSkeleton /> : children}
+      </main>
     </div>
   );
 }

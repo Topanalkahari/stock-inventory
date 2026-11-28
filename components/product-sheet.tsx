@@ -78,6 +78,7 @@ export function ProductSheet({
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const [formMessage, setFormMessage] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -142,8 +143,8 @@ export function ProductSheet({
     return next;
   };
 
-  const save = () => {
-    if (!user) return;
+  const save = async () => {
+    if (saving) return;
     const nextErrors = validate();
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
@@ -151,24 +152,25 @@ export function ProductSheet({
       return;
     }
 
-    const input = {
+    const base = {
       sku: form.sku.trim().toUpperCase(),
       name: form.name.trim(),
       categoryId: Number(form.categoryId),
       unit: form.unit,
-      stock: Number(form.stock),
       minStock: Number(form.minStock),
       costPrice: Number(form.costPrice),
       sellingPrice: Number(form.sellingPrice),
     };
 
+    setSaving(true);
     const result = product
-      ? updateProduct(product.id, input, user.id)
-      : createProduct(input, user.id);
+      ? await updateProduct(product.id, base)
+      : await createProduct({ ...base, stock: Number(form.stock) });
+    setSaving(false);
 
     if (!result.ok) {
       setFormMessage(result.message);
-      if (result.message.includes("SKU")) {
+      if (result.message.toLowerCase().includes("sku")) {
         setErrors((current) => ({ ...current, sku: result.message }));
       }
       return;
@@ -245,9 +247,14 @@ export function ProductSheet({
               <Button
                 variant="primary"
                 onClick={save}
+                disabled={saving}
                 icon={creating ? "plus" : "check"}
               >
-                {creating ? "Simpan produk" : "Simpan perubahan"}
+                {saving
+                  ? "Menyimpan…"
+                  : creating
+                    ? "Simpan produk"
+                    : "Simpan perubahan"}
               </Button>
             ) : null}
           </div>

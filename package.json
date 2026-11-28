@@ -6,7 +6,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "api": "cd backend && .venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --reload",
+    "api:migrate": "cd backend && .venv\\Scripts\\alembic.exe upgrade head",
+    "api:test": "cd backend && .venv\\Scripts\\python.exe tests\\test_api_flows.py",
+    "api:test:concurrency": "cd backend && .venv\\Scripts\\python.exe tests\\test_concurrency.py",
+    "test:ui": "node tests/ui-flows.mjs"
   },
   "dependencies": {
     "next": "16.4.6",

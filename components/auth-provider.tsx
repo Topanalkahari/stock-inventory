@@ -9,16 +9,23 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { DEMO_PASSWORD, type Role, type User } from "@/lib/types";
-import { useStore } from "./store-provider";
-
-const AUTH_KEY = "stokku-pro:session:v1";
+import {
+  ApiError,
+  api,
+  onSessionChange,
+  readSession,
+  refreshSession,
+} from "@/lib/api-client";
+import { DEMO_ACCOUNTS, type Role, type User } from "@/lib/types";
 
 interface AuthContextValue {
   ready: boolean;
   user: User | null;
-  login: (email: string, password: string) => { ok: true } | { ok: false; message: string };
-  logout: () => void;
+  login: (
+    email: string,
+    password: string,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -33,65 +40,73 @@ const demoRole = (value: string | null): Role | null => {
 };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { users, ready: storeReady } = useStore();
-  const [userId, setUserId] = useState<string | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (!storeReady) return;
-    try {
-      // A demo link wins over a stored session so reviewers can switch roles
-      // without clearing storage first.
+    let cancelled = false;
+
+    const sync = (next: User | null) => {
+      if (!cancelled) setUser(next);
+    };
+
+    const unsubscribe = onSessionChange((session) => {
+      sync(session?.user ?? null);
+    });
+
+    const bootstrap = async () => {
       const params = new URLSearchParams(window.location.search);
       const role = demoRole(params.get("demo"));
+      const stored = readSession();
+
+      // A demo link wins over a stored session so reviewers can switch roles.
+      // Reuse an existing session for the same role instead of paying for
+      // another login round-trip on every page load.
       if (role) {
-        const demoUser = users.find(
-          (user) => user.role === role && user.active,
-        );
-        if (demoUser) {
-          setUserId(demoUser.id);
-          window.localStorage.setItem(AUTH_KEY, demoUser.id);
+        if (stored && stored.user.role === role) {
+          sync(stored.user);
           setReady(true);
           return;
         }
+        try {
+          const session = await api.login(DEMO_ACCOUNTS[role], demoPassword());
+          sync(session.user);
+          setReady(true);
+          return;
+        } catch {
+          // Jatuh ke sesi tersimpan bila API tidak menjangkau akun demo.
+        }
       }
 
-      const stored = window.localStorage.getItem(AUTH_KEY);
-      if (stored && users.some((user) => user.id === stored && user.active)) {
-        setUserId(stored);
+      if (!stored) {
         setReady(true);
         return;
       }
-    } catch {
-      // Tanpa penyimpanan lokal, pengguna tetap bisa masuk untuk sesi ini.
-    }
-    setReady(true);
-  }, [storeReady, users]);
 
-  const login = useCallback(
-    (email: string, password: string) => {
-      const normalized = email.trim().toLowerCase();
-      const found = users.find(
-        (user) => user.email.toLowerCase() === normalized,
-      );
-      if (!found || !found.active) {
-        return {
-          ok: false as const,
-          message: "Email tidak terdaftar atau aksesnya sudah dinonaktifkan.",
-        };
-      }
-      if (password !== DEMO_PASSWORD) {
-        return {
-          ok: false as const,
-          message: "Kata sandi belum sesuai. Gunakan kata sandi demo yang tertera.",
-        };
-      }
-      setUserId(found.id);
-      try {
-        window.localStorage.setItem(AUTH_KEY, found.id);
-      } catch {
-        // Sesi di memori tetap berjalan.
-      }
+      // Render immediately from the stored session, then revalidate in the
+      // background. Waiting for the network before first paint would leave the
+      // shell on its loading frame for a whole round-trip.
+      sync(stored.user);
+      setReady(true);
+
+      const fresh = await refreshSession();
+      if (fresh) sync(fresh.user);
+      else if (!readSession()) sync(null);
+    };
+
+    void bootstrap();
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  const login = useCallback(async (email: string, password: string) => {
+    try {
+      const session = await api.login(email.trim().toLowerCase(), password);
+      setUser(session.user);
+
       const params = new URLSearchParams(window.location.search);
       if (params.has("demo")) {
         params.delete("demo");
@@ -103,26 +118,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       }
       return { ok: true as const };
-    },
-    [users],
-  );
-
-  const logout = useCallback(() => {
-    setUserId(null);
-    try {
-      window.localStorage.removeItem(AUTH_KEY);
-    } catch {
-      // Abaikan.
+    } catch (cause) {
+      return {
+        ok: false as const,
+        message:
+          cause instanceof ApiError
+            ? cause.status === 0
+              ? cause.message
+              : "Email atau kata sandi belum sesuai."
+            : "Tidak dapat masuk. Coba lagi.",
+      };
     }
+  }, []);
+
+  const logout = useCallback(async () => {
+    await api.logout();
+    setUser(null);
     const url = new URL(window.location.href);
     url.searchParams.delete("demo");
     window.history.replaceState(null, "", `${url.pathname}`);
   }, []);
-
-  const user = useMemo(
-    () => users.find((item) => item.id === userId && item.active) ?? null,
-    [users, userId],
-  );
 
   const value = useMemo<AuthContextValue>(
     () => ({ ready, user, login, logout }),
@@ -131,6 +146,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
+
+/** Demo accounts share one password; it is printed on the login screen. */
+const demoPassword = () => "stokku2026";
 
 export function useAuth() {
   const context = useContext(AuthContext);

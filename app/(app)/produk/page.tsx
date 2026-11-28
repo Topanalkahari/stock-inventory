@@ -72,6 +72,7 @@ export default function ProdukPage() {
     type: "archive" | "restore";
     product: Product;
   } | null>(null);
+  const [pendingBusy, setPendingBusy] = useState(false);
   const [stockSheet, setStockSheet] = useState<{
     mode: "in" | "out";
     productId?: string;
@@ -214,15 +215,23 @@ export default function ProdukPage() {
     }
   };
 
-  const confirmPending = () => {
-    if (!pendingAction || !user) return;
-    if (pendingAction.type === "archive") {
-      archiveProduct(pendingAction.product.id, user.id);
-      notify("Produk dipindahkan ke arsip.");
-    } else {
-      restoreProduct(pendingAction.product.id, user.id);
-      notify("Produk aktif kembali di master data.");
+  const confirmPending = async () => {
+    if (!pendingAction) return;
+    setPendingBusy(true);
+    const result =
+      pendingAction.type === "archive"
+        ? await archiveProduct(pendingAction.product.id)
+        : await restoreProduct(pendingAction.product.id);
+    setPendingBusy(false);
+    if (!result.ok) {
+      notify(result.message, "error");
+      return;
     }
+    notify(
+      pendingAction.type === "archive"
+        ? "Produk dipindahkan ke arsip."
+        : "Produk aktif kembali di master data.",
+    );
     setPendingAction(null);
     setSelectedId(null);
     setSheetOpen(false);
@@ -642,10 +651,13 @@ export default function ProdukPage() {
             <Button
               variant={pendingAction?.type === "archive" ? "danger" : "primary"}
               onClick={confirmPending}
+              disabled={pendingBusy}
             >
-              {pendingAction?.type === "archive"
-                ? "Arsipkan produk"
-                : "Aktifkan kembali"}
+              {pendingBusy
+                ? "Memproses…"
+                : pendingAction?.type === "archive"
+                  ? "Arsipkan produk"
+                  : "Aktifkan kembali"}
             </Button>
           </div>
         }

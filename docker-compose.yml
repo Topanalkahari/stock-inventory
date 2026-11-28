@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: stokku-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: stokku
+      POSTGRES_PASSWORD: stokku
+      POSTGRES_DB: stokku
+    ports:
+      - "5432:5432"
+    volumes:
+      - stokku_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stokku -d stokku"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  stokku_pgdata:

@@ -5,3 +5,10 @@ out
 *.tsbuildinfo
 next-env.d.ts
 .DS_Store
+
+# Backend
+backend/.venv/
+backend/.env
+__pycache__/
+*.py[cod]
+.pytest_cache/

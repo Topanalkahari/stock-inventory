@@ -69,6 +69,8 @@ export default function PenggunaPage() {
   const [managedRole, setManagedRole] = useState<Role>("WAREHOUSE");
   const [managedActive, setManagedActive] = useState(true);
   const [manageError, setManageError] = useState("");
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [manageBusy, setManageBusy] = useState(false);
 
   const roleCounts = useMemo(
     () => ({
@@ -117,8 +119,7 @@ export default function PenggunaPage() {
     setManageError("");
   };
 
-  const invite = () => {
-    if (!user) return;
+  const invite = async () => {
     if (!inviteName.trim()) {
       setInviteError("Nama pengguna wajib diisi.");
       return;
@@ -127,10 +128,13 @@ export default function PenggunaPage() {
       setEmailError("Masukkan alamat email yang valid.");
       return;
     }
-    const result = createUser(
-      { name: inviteName, email: inviteEmail, role: inviteRole },
-      user.id,
-    );
+    setInviteBusy(true);
+    const result = await createUser({
+      name: inviteName,
+      email: inviteEmail,
+      role: inviteRole,
+    });
+    setInviteBusy(false);
     if (!result.ok) {
       setEmailError(result.message);
       return;
@@ -139,18 +143,26 @@ export default function PenggunaPage() {
     setInviteOpen(false);
   };
 
-  const saveManaged = () => {
-    if (!managed || !user) return;
+  const saveManaged = async () => {
+    if (!managed) return;
+    setManageBusy(true);
     if (managedRole !== managed.role) {
-      updateUserRole(managed.id, managedRole, user.id);
+      const roleResult = await updateUserRole(managed.id, managedRole);
+      if (!roleResult.ok) {
+        setManageBusy(false);
+        setManageError(roleResult.message);
+        return;
+      }
     }
     if (managedActive !== managed.active) {
-      const result = toggleUserActive(managed.id, user.id);
+      const result = await toggleUserActive(managed.id, managedActive);
       if (!result.ok) {
+        setManageBusy(false);
         setManageError(result.message);
         return;
       }
     }
+    setManageBusy(false);
     notify("Akses pengguna sudah diperbarui.");
     setManaged(null);
   };
@@ -291,8 +303,8 @@ export default function PenggunaPage() {
             <Button variant="ghost" onClick={() => setInviteOpen(false)}>
               Batal
             </Button>
-            <Button variant="primary" onClick={invite}>
-              Tambahkan pengguna
+            <Button variant="primary" onClick={invite} disabled={inviteBusy}>
+              {inviteBusy ? "Menambahkan…" : "Tambahkan pengguna"}
             </Button>
           </div>
         }
@@ -357,8 +369,8 @@ export default function PenggunaPage() {
             <Button variant="ghost" onClick={() => setManaged(null)}>
               Batal
             </Button>
-            <Button variant="primary" onClick={saveManaged}>
-              Simpan perubahan
+            <Button variant="primary" onClick={saveManaged} disabled={manageBusy}>
+              {manageBusy ? "Menyimpan…" : "Simpan perubahan"}
             </Button>
           </div>
         }
