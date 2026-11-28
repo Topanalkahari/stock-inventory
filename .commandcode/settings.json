@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(npm:*)",
+      "powershell",
+      "Shell(node C:\\Users\\ASUS\\.agents\\skills\\design-taste-frontend\\scripts\\inspect.mjs http://localhost:3000/laporan?demo=admin --app --out .taste-skill/inspect-laporan 2 >& 1)",
+      "Shell(node C:\\Users\\ASUS\\.agents\\skills\\design-taste-frontend\\scripts\\inspect.mjs http://localhost:3000/ringkasan?demo=admin --app --out .taste-skill/inspect-ringkasan 2 >& 1)",
+      "Shell(node C:\\Users\\ASUS\\.agents\\skills\\design-taste-frontend\\scripts\\inspect.mjs http://localhost:3000/mutasi?demo=admin --app --out .taste-skill/inspect-mutasi 2 >& 1)",
+      "Shell(node C:\\Users\\ASUS\\.agents\\skills\\design-taste-frontend\\scripts\\lint.mjs --app app components lib 2 >& 1)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

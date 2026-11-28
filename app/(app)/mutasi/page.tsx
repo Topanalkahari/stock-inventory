@@ -242,6 +242,7 @@ export default function MutasiPage() {
               </button>
             ) : null}
           </div>
+          <PeriodFilter value={period} onChange={setPeriod} />
         </div>
 
         <div className="list-meta">
@@ -250,6 +251,7 @@ export default function MutasiPage() {
             {query ? ` untuk “${query.trim()}”` : ""}
           </span>
           <span className="list-meta-note">
+            {hasPeriod ? `${periodLabel(period)} · ` : ""}
             Snapshot modal dan invoice tersimpan per transaksi.
           </span>
         </div>

@@ -3432,6 +3432,634 @@ ul {
   color: var(--muted);
 }
 
+/* ---------- Fase 3: filter periode, grafik finansial, laporan ---------- */
+
+.period-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.period-presets {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.period-preset {
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.period-preset + .period-preset {
+  border-left: 1px solid var(--rule);
+}
+
+.period-preset:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.period-preset.is-active {
+  background: var(--text);
+  color: var(--surface);
+  font-weight: 500;
+}
+
+.period-dates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.period-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.period-date > span {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.period-date input {
+  width: 112px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.period-date input::-webkit-calendar-picker-indicator {
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.period-dash {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.period-bar-compact .period-presets {
+  border-color: var(--border);
+}
+
+/* Finance chart */
+
+.finance-chart {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+}
+
+.finance-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.finance-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.finance-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.finance-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.finance-swatch-revenue {
+  background: var(--accent);
+}
+
+.finance-swatch-cogs {
+  background: #c3beb4;
+}
+
+.finance-chart-meta {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.finance-plot {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-rows: 220px auto;
+  column-gap: 8px;
+  margin-top: 14px;
+}
+
+.finance-chart.is-compact .finance-plot {
+  grid-template-rows: 156px auto;
+}
+
+.finance-y-axis {
+  position: relative;
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.finance-y-tick {
+  position: absolute;
+  right: 0;
+  transform: translateY(50%);
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.finance-canvas {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.finance-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.finance-gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--rule);
+}
+
+.finance-baseline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+.finance-groups {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.finance-group {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.finance-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+}
+
+.finance-bar {
+  display: block;
+  width: min(42%, 16px);
+  min-height: 0;
+  border-radius: 2px 2px 0 0;
+}
+
+.finance-bar-revenue {
+  background: var(--accent);
+}
+
+.finance-bar-cogs {
+  background: #c3beb4;
+}
+
+.finance-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 12px;
+  color: var(--faint);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.finance-x-axis {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  gap: 2px;
+  padding-top: 7px;
+}
+
+.finance-x-label {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--faint);
+  font-size: 10.5px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Kinerja penjualan di ringkasan */
+
+.sales-panel {
+  padding: 18px 20px;
+  margin-bottom: var(--gap);
+}
+
+.sales-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.sales-period {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.sales-body {
+  display: grid;
+  grid-template-columns: minmax(230px, 0.7fr) minmax(0, 1.3fr);
+  gap: 28px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.sales-kpis {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sales-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sales-kpi + .sales-kpi {
+  padding-top: 11px;
+  border-top: 1px solid var(--rule);
+}
+
+.sales-kpi-label {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.sales-kpi-value {
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.sales-kpi-value-lead {
+  font-size: 26px;
+  font-weight: 400;
+  letter-spacing: -0.025em;
+}
+
+.sales-kpi-note {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.sales-chart {
+  min-width: 0;
+}
+
+/* Laporan HPP & invoice */
+
+.report-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.report-filter-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.report-filter-copy > span {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.report-filter-copy > strong {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.kpi-row-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.kpi-row-5 .kpi-value {
+  font-size: 21px;
+}
+
+.kpi-row-5 .kpi-cell-lead .kpi-value {
+  font-size: 25px;
+}
+
+.report-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.report-panel {
+  min-width: 0;
+  padding: 16px 20px 18px;
+}
+
+.report-panel-head {
+  margin-bottom: 14px;
+}
+
+.report-category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.report-category-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.report-category-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.report-category-head > span {
+  color: var(--muted);
+}
+
+.report-category-head > strong {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.report-category-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raised-strong);
+  overflow: hidden;
+}
+
+.report-category-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #c3beb4;
+}
+
+.report-category-track > span.is-lead {
+  background: var(--accent);
+}
+
+.report-category-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.report-products {
+  margin-bottom: 12px;
+}
+
+.report-table-wrap {
+  margin: 0 -20px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.report-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-table thead th {
+  height: 32px;
+  padding: 0 10px 9px;
+  border-bottom: 1px solid var(--border);
+  color: var(--faint);
+  font-size: 11.5px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.report-table thead th:first-child,
+.report-table tbody td:first-child,
+.report-table tfoot td:first-child {
+  padding-left: 20px;
+}
+
+.report-table thead th:last-child,
+.report-table tbody td:last-child,
+.report-table tfoot td:last-child {
+  padding-right: 20px;
+}
+
+.report-table thead th.num {
+  text-align: right;
+}
+
+.report-table tbody td {
+  height: 52px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+
+.report-table tbody tr:hover td {
+  background: #fcfbf8;
+}
+
+.report-table td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.report-table tfoot td {
+  height: 44px;
+  padding: 10px;
+  border-top: 1px solid var(--border);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.report-table tfoot td.num {
+  text-align: right;
+}
+
+.report-product-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.report-product-cell > a {
+  font-weight: 500;
+}
+
+.report-product-cell > a:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.report-product-cell > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.report-mobile-list {
+  display: none;
+}
+
+.report-mobile-row {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.report-mobile-row:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.report-mobile-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.report-mobile-head > a {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.report-mobile-head > strong {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.report-mobile-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.report-mobile-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.report-mobile-figures strong {
+  font-weight: 500;
+}
+
+.report-export-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.report-export-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1280px) {
@@ -4326,6 +4954,111 @@ ul {
   .login-panel {
     padding-left: 18px;
     padding-right: 18px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .report-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-body {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .kpi-row-5 .kpi-cell:nth-child(5) {
+    grid-column: 1 / -1;
+    border-left: 0;
+  }
+
+  .kpi-row-5 .kpi-value {
+    font-size: 22px;
+  }
+
+  .kpi-row-5 .kpi-cell-lead .kpi-value {
+    font-size: 24px;
+  }
+}
+
+@media (max-width: 820px) {
+  .report-table-wrap {
+    display: none;
+  }
+
+  .report-mobile-list {
+    display: block;
+  }
+
+  .report-grid {
+    margin-bottom: 12px;
+  }
+
+  .finance-plot {
+    grid-template-rows: 190px auto;
+  }
+
+  .finance-chart.is-compact .finance-plot {
+    grid-template-rows: 150px auto;
+  }
+}
+
+@media (max-width: 620px) {
+  .sales-panel {
+    padding: 16px;
+  }
+
+  .sales-body {
+    gap: 16px;
+  }
+
+  .sales-kpi-value-lead {
+    font-size: 22px;
+  }
+
+  .report-filter {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .report-filter .period-bar {
+    width: 100%;
+  }
+
+  .report-panel {
+    padding: 14px 16px 16px;
+  }
+
+  .kpi-row-5 .kpi-value {
+    font-size: 20px;
+  }
+
+  .kpi-row-5 .kpi-cell-lead .kpi-value {
+    font-size: 22px;
+  }
+
+  .finance-plot {
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-rows: 170px auto;
+  }
+
+  .finance-chart.is-compact .finance-plot {
+    grid-template-rows: 140px auto;
+  }
+
+  .period-dates {
+    width: 100%;
+  }
+
+  .period-date {
+    flex: 1;
+  }
+
+  .period-date input {
+    width: 100%;
   }
 }
 
